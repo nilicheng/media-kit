@@ -191,9 +191,10 @@ gboolean texture_gl_populate_texture(FlTextureGL* texture,
       glBindFramebuffer(GL_FRAMEBUFFER, 0);
       glBindTexture(GL_TEXTURE_2D, 0);
       
-      // Flush to ensure mpv's texture is ready
-      glFlush();
-      
+      // Wait for GPU completion so mpv's texture is fully allocated before
+      // Flutter's context imports it through the EGLImage.
+      glFinish();
+
       // Switch back to Flutter's context to create/update Flutter's texture
       eglMakeCurrent(flutter_display, flutter_draw, flutter_read, flutter_context);
       
@@ -231,6 +232,10 @@ gboolean texture_gl_populate_texture(FlTextureGL* texture,
     EGLContext egl_context = video_output_get_egl_context(video_output);
     mpv_render_context* render_context = video_output_get_render_context(video_output);
     
+    // Wait for Flutter's pending GPU commands (which may still be sampling the
+    // shared texture from the previous frame) before mpv overwrites it.
+    glFinish();
+
     // Switch to mpv's isolated context for rendering
     eglMakeCurrent(egl_display, EGL_NO_SURFACE, EGL_NO_SURFACE, egl_context);
     
@@ -250,9 +255,11 @@ gboolean texture_gl_populate_texture(FlTextureGL* texture,
     // Unbind FBO
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
     
-    // Flush to ensure rendering is complete
-    glFlush();
-    
+    // Wait for GPU completion: glFlush() only submits the commands, so
+    // Flutter's context could sample the shared texture while mpv's render is
+    // still executing on the GPU, producing horizontal tearing bands.
+    glFinish();
+
     // Restore Flutter's context
     eglMakeCurrent(flutter_display, flutter_draw, flutter_read, flutter_context);
   }
